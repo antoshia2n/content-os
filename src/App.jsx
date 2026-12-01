@@ -491,6 +491,12 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
     if(!ok)return;
     setUndo({msg:`「${String((p.title||"").trim()||(p.memo||"").trim().split("\n")[0]||"ネタ").slice(0,24)}」を ${fmtShort(dt)} の下書きにしました`,run:async()=>{if(await patchFields(next,before))showToast("ネタに戻しました");}});
   },[posts,patchFields,showToast,setUndo]);// eslint-disable-line react-hooks/exhaustive-deps
+  // 2026-12-01 表の「＋ 追加」：タイトルがあれば、その日時の下書きとしてすぐ表に入れる（書く画面を開いて何も書かずに閉じると消えるため）
+  const addPlanned=React.useCallback(async(dt,{title,postType})=>{
+    const p={id:genId(),account_id:targetAccId,status:"draft",datetime:dt,title,postType:postType||"x_post",body:"",memo:"",memoLinks:[],comments:[],history:[{at:nowStr(),note:"表から予定を追加した"}],labels:[],genre:null,theme:null,mm_url:null,manabu:false};
+    if(!await saveToDb(p,{count:false}))return;
+    setUndo({msg:`${fmtShort(dt)} に「${String(title).slice(0,24)}」を追加しました`,run:async()=>{const {error}=await dbDeletePost(p.id);if(error){showToast("戻せませんでした");return;}removePost(p.id);showToast("元に戻しました");}});
+  },[targetAccId,saveToDb,setUndo,removePost,showToast]);// eslint-disable-line react-hooks/exhaustive-deps
   // 2 本の日時を入れ替える。片方に日時が無いときは、その 1 本を相手と同じ時刻に置く
   const swapAt=React.useCallback(async(aId,bId)=>{
     const a=posts.find(x=>x.id===aId),b=posts.find(x=>x.id===bId);if(!a||!b||a.id===b.id)return;
@@ -926,8 +932,8 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
         {calMode==="list"?(<div style={{zoom:calZoom/100}}>
           <CalendarTable start={tableStart} today={today} nowHM={nowHM} missFrom={missFrom} posts={filtered} occupied={posts} slots={visibleSlots} allSlots={slots} templates={templates} postTypes={allPostTypes}
             ideas={trayIdeas} filterPlatform={filterPlatform} setFilterPlatform={setFilterPlatform}
-            dragId={dragId} setDragId={setDragId} onPlace={placeAt} onPick={pickIdea} onOpen={openPost} openNew={openNew} onDone={markSlotDone}
-            keysOff={!!editing||!!preview||quickOpen||!!bufferFor||!!toOut}/></div>
+            dragId={dragId} setDragId={setDragId} onPlace={placeAt} onPick={pickIdea} onOpen={openPost} openNew={openNew} onAdd={addPlanned} onDone={markSlotDone} onStatus={changeStatusB}
+            keysOff={!!editing||!!preview||quickOpen||!!bufferFor||!!toOut||!!showTemplates||showRequests||showAccountSettings}/></div>
         ):(
         <div style={{height:"calc(100vh - 100px)",overflow:"auto"}}>
           <div style={{display:"grid",gridTemplateColumns:"48px repeat(7, 1fr)",minWidth:860,zoom:calZoom/100}}>
