@@ -16,25 +16,27 @@ export function ideaForMap(p) {
   return { title: (lines[0] || "").trim(), memo: lines.slice(1).join("\n") };
 }
 
-/** 2026-12-02 直し：ネタの種類が「セミナー」なら kind:"seminar" を付け、思考整理くんの「セミナー」のフォルダへ作ってもらう（それまでは種類を送らず、いつも「記事」に入っていた） */
-export function kindForMap(p, postTypes) {
-  const label = postTypes && p && postTypes[p.postType] ? String(postTypes[p.postType].label || "").trim() : "";
-  return label === "セミナー" ? "seminar" : "";
+/** 2026-12-02 種類と置き場の対応表（Naoki OK 08:11）：アカウントの mm_places（種類の鍵 → { f: フォルダの id, t: 表の id }）から、
+ *  このネタの種類の置き場を取る。決めていない種類は null（思考整理くんが「記事」のフォルダへ作る） */
+export function placeForPost(p, mmPlaces) {
+  const v = mmPlaces && p && typeof mmPlaces === "object" ? mmPlaces[p.postType] : null;
+  if (!v || typeof v.f !== "string" || !v.f) return null;
+  return typeof v.t === "string" && v.t ? { f: v.f, t: v.t } : { f: v.f };
 }
 
 /** 思考整理くんにマップを作ってもらい、住所を返す。失敗したら言葉つきで投げる */
-export async function createStructureMap(p, fetchFn = fetch, postTypes = null) {
+export async function createStructureMap(p, fetchFn = fetch, mmPlaces = null) {
   const user = auth.currentUser;
   if (!user) throw new Error("ログインを確かめられませんでした。再読み込みしてください");
   const token = await user.getIdToken();
   const { title, memo } = ideaForMap(p);
-  const kind = kindForMap(p, postTypes);
+  const place = placeForPost(p, mmPlaces);
   let res;
   try {
     res = await fetchFn(`${MINDMAP_ORIGIN}/api/ext/from-idea`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ idea_id: p.id, title, memo, ...(kind ? { kind } : {}) }),
+      body: JSON.stringify({ idea_id: p.id, title, memo, ...(place ? { place } : {}) }),
     });
   } catch {
     throw new Error("思考整理くんにつながりませんでした。通信を確かめてもう一度押してください");
@@ -49,10 +51,10 @@ export async function createStructureMap(p, fetchFn = fetch, postTypes = null) {
  * マップができたらそこへ移す。できなければタブを閉じる。
  * saveUrl(url) はネタの mm_url を保存する関数（成功で true）
  */
-export async function makeStructure(p, saveUrl, toast, postTypes = null) {
+export async function makeStructure(p, saveUrl, toast, mmPlaces = null) {
   const w = window.open("about:blank", "_blank");
   try {
-    const url = await createStructureMap(p, fetch, postTypes);
+    const url = await createStructureMap(p, fetch, mmPlaces);
     const ok = await saveUrl(url);
     if (w) { try { w.opener = null; } catch { /* 開けたタブにはそのまま移す */ } w.location.href = url; }
     else window.open(url, "_blank", "noopener");
@@ -118,4 +120,22 @@ export async function searchMaps(q, fetchFn = fetch, signal) {
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.message || "思考整理くんを探せませんでした");
   return Array.isArray(j.maps) ? j.maps : [];
+}
+
+// ── 2026-12-02 種類と置き場の対応表：思考整理くんのフォルダと表を読む ──
+// 口 GET /api/ext/places。使えない人（403）は null を返し、設定の画面は対応表の欄を出さない
+export async function getPlaces(fetchFn = fetch) {
+  const user = auth.currentUser;
+  if (!user) return null;
+  const token = await user.getIdToken();
+  let res;
+  try {
+    res = await fetchFn(`${MINDMAP_ORIGIN}/api/ext/places`, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new Error("思考整理くんにつながりませんでした");
+  }
+  if (res.status === 403) return null;
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.message || "思考整理くんのフォルダと表を読めませんでした");
+  return { folders: Array.isArray(j.folders) ? j.folders : [], tables: Array.isArray(j.tables) ? j.tables : [] };
 }

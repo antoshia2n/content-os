@@ -67,7 +67,7 @@ function MoreMenu({items}){
 const FS_SUPPORTED = typeof window !== "undefined" && "showDirectoryPicker" in window;
 
 // compact：/panel（幅 360px 前後）で開くときだけ true。広い画面では今と同じ見た目と動き
-export function EditorModal({uid,slots=[],post,onSave,onClose,allPosts=[],accounts=[],compact=false,templates=[],postTypes=POST_TYPE,onManageTemplates,onAutoSave,onSentToNotion,owner=false,onDuplicate,onRepost,onDelete}){
+export function EditorModal({uid,slots=[],post,onSave,onClose,allPosts=[],accounts=[],compact=false,templates=[],postTypes=POST_TYPE,mmPlaces=null,onManageTemplates,onAutoSave,onSentToNotion,owner=false,onDuplicate,onRepost,onDelete}){
   const [draft,setDraft]=useState({...post,memoLinks:post.memoLinks||[],history:post.history||[]});
   // 2026-11-10 依頼に付ける参考（右の「検索」と「依頼」の両方から足せる。依頼を出すまでこの端末に覚えておく）
   const [reqRefs,setReqRefs]=useState(()=>loadPendingRefs(post.id));
@@ -184,7 +184,7 @@ export function EditorModal({uid,slots=[],post,onSave,onClose,allPosts=[],accoun
   const showSmall=t=>{setSmallMsg(t);clearTimeout(smallT.current);smallT.current=setTimeout(()=>setSmallMsg(""),3500);};
   const makeMap=async()=>{
     if(mapBusy)return;setMapBusy(true);
-    try{const url=await createStructureMap({...post,...draftRef.current},fetch,postTypes);setDraft(d=>({...d,mm_url:url}));showSmall("構成のマップを作りました。保存すると、この投稿とつながったまま残ります");}
+    try{const url=await createStructureMap({...post,...draftRef.current},fetch,mmPlaces);setDraft(d=>({...d,mm_url:url}));showSmall("構成のマップを作りました。保存すると、この投稿とつながったまま残ります");}
     catch(e){showSmall(e.message||"マップを作れませんでした");}
     finally{setMapBusy(false);}
   };
