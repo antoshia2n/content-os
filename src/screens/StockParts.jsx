@@ -53,6 +53,10 @@ export const CK_CSS = `
 .ck-ico{display:inline-grid!important;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--muted)}
 .ck-ico:hover,.ck-ico.on{background:var(--soft)!important;color:var(--fg)}
 .ck-sep{width:1px;height:20px;background:var(--line);margin:0 3px;flex:none}
+.ck-req{display:inline-flex!important;align-items:center;gap:6px;height:32px;padding:0 10px!important;border-radius:8px;color:var(--muted);font-size:12.5px;font-weight:600;white-space:nowrap}
+.ck-req:hover{background:var(--soft)!important;color:var(--fg)}
+.ck-req .n{min-width:18px;height:18px;border-radius:99px;background:#b45309;color:#fff;font-size:11px;font-weight:800;display:inline-grid;place-items:center;padding:0 5px;line-height:1}
+.ck-req.has{color:var(--fg)}
 @media (max-width:1180px){.ck-brand span{display:none}.ck-q .ql,.ck-q .ck-kbd{display:none}.ck-top [data-tour="today"] .ql{display:none}}
 .ck-kbd{font-family:ui-monospace,Menlo,monospace;font-size:12px;font-weight:600;color:var(--faint);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;line-height:16px;background:var(--panel);margin-left:auto}
 .ck-screen{display:flex;min-height:calc(100vh - 55px);position:relative}
@@ -379,7 +383,8 @@ export function AccountPill({ accounts, activeAcc, onPick, onManage, ws }) {
       </>}
       <div className="h">アカウント（1 つずつ開く）</div>
       {accounts.map(a => <button key={a.id} className={a.id === activeAcc?.id ? "on" : ""} onClick={() => { setOpen(false); onPick(a.id); }}><i style={{ background: a.color }} />{a.name}<small>{a.handle}</small></button>)}
-      {onManage && <button onClick={() => { setOpen(false); onManage(); }} style={{ color: "var(--faint)", fontSize: 12 }}>アカウントを足す・直す</button>}
+      {/* 2026-12-02 上の帯の整理：ここは切り替えるだけ。足す・直すは右上の丸 → 設定 →「アカウントと種類」（入口の名前をそろえた） */}
+      {onManage && <button onClick={() => { setOpen(false); onManage(); }} style={{ color: "var(--faint)", fontSize: 12 }}>アカウントと種類の設定…</button>}
     </div>}
   </div>;
 }

@@ -139,7 +139,9 @@ test("会員の画面：Notion・共有リンク・アカウントの追加は�
   const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf-8");
   assert.match(app, /onSentToNotion=\{panel&&owner\?sentToNotion:undefined\} owner=\{owner\}/);
   assert.doesNotMatch(app, /通知設定/); // 2026-11-03 便 C：送る先の無い通知設定は外した
-  assert.match(app, /\{owner&&<div style=\{\{borderTop:BD2,marginTop:2,paddingTop:6\}\}>/);
+  assert.match(app, /onCopyLink=\{owner\?copyShareLink:undefined\}/); // 2026-12-02 共有リンクは「アカウントと種類」の中・Naoki だけ
+  const as = readFileSync(new URL("../src/screens/AccountSettings.jsx", import.meta.url), "utf-8");
+  assert.match(as, /\{onCopyLink && <button onClick=\{\(\) => onCopyLink\(acc\.id\)\}/);
   assert.match(app, /onAdd=\{owner\?addAccount:undefined\}/);
   assert.match(app, /mountAppShell\(\{appId:"content-os"/);
   const ed = readFileSync(new URL("../src/screens/EditorModal.jsx", import.meta.url), "utf-8");

@@ -244,17 +244,17 @@ export function AccountSettings({
         <div style={{ padding: "15px 20px", borderBottom: BD2, background: "#f5f0eb", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div>
             <div id="account-settings-title" style={{ fontSize: 15, fontWeight: 900 }}>
-              {tab === "clients" ? "クライアント管理" : "種類の管理"}
+              アカウントと種類
             </div>
             <div style={{ fontSize: 12, color: "#736a62", marginTop: 2 }}>
-              {tab === "clients" ? "名前・カラー・並び順・既定を設定できます" : "媒体・コンテンツ種別を追加・編集・削除できます"}
+              {tab === "clients" ? "名前・カラー・並び順・既定・共有リンク" : "種類の追加・編集と、思考整理くんの置き場"}
             </div>
           </div>
           <Btn onClick={onClose}>閉じる</Btn>
         </div>
 
         <div style={{ display: "flex", borderBottom: BD2, background: "#faf8f5" }}>
-          {[["clients", "クライアント"], ["types", "種類"]].map(([id, label]) => (
+          {[["clients", "アカウント"], ["types", "種類"]].map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -345,7 +345,7 @@ export function AccountSettings({
 
                       <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
                         <Btn onClick={() => startEdit(acc)} style={{ flex: 1 }}>編集</Btn>
-                        <button onClick={() => onCopyLink(acc.id)} style={{ flex: 1, background: "#f59e0b", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, color: "#fff", cursor: "pointer" }}>リンクをコピー</button>
+                        {onCopyLink && <button onClick={() => onCopyLink(acc.id)} style={{ flex: 1, background: "#f59e0b", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 700, color: "#fff", cursor: "pointer" }}>リンクをコピー</button>}
                       </div>
 
                       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
