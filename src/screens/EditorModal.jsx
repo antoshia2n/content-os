@@ -184,7 +184,7 @@ export function EditorModal({uid,slots=[],post,onSave,onClose,allPosts=[],accoun
   const showSmall=t=>{setSmallMsg(t);clearTimeout(smallT.current);smallT.current=setTimeout(()=>setSmallMsg(""),3500);};
   const makeMap=async()=>{
     if(mapBusy)return;setMapBusy(true);
-    try{const url=await createStructureMap({...post,...draftRef.current});setDraft(d=>({...d,mm_url:url}));showSmall("構成のマップを作りました。保存すると、この投稿とつながったまま残ります");}
+    try{const url=await createStructureMap({...post,...draftRef.current},fetch,postTypes);setDraft(d=>({...d,mm_url:url}));showSmall("構成のマップを作りました。保存すると、この投稿とつながったまま残ります");}
     catch(e){showSmall(e.message||"マップを作れませんでした");}
     finally{setMapBusy(false);}
   };
