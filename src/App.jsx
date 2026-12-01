@@ -16,7 +16,8 @@ import {
   supabase,
 } from "./lib/supabase.js";
 import { CK_CSS, CK_PHONE_CSS, AccountPill, ToOutModal, BRAND_ICON, nextFreeSlot } from "./screens/StockParts.jsx";
-import { CalendarList, IdeaTray, BufferModal, PLAN_CSS, bufferReason } from "./screens/PlanView.jsx";
+import { IdeaTray, BufferModal, PLAN_CSS, bufferReason } from "./screens/PlanView.jsx";
+import { CalendarTable } from "./screens/CalendarTable.jsx"; // 2026-12-01 リストを日付順の表に置き換え（デモ3に Naoki OK 19:22）
 import {
   slotMatchesDate,
 } from "./screens/CalendarView.jsx";
@@ -333,6 +334,8 @@ function App({uid,panel=false,owner=false}){
   },[]);
   const weekDates   =React.useMemo(()=>getWeekDates(week),[week]);
   const weekDateStrs=React.useMemo(()=>weekDates.map(fmtDate),[weekDates]);
+  // 表は今週なら今日から、ほかの週はその週の月曜から 4 週
+  const tableStart=weekDateStrs.includes(today)?today:weekDateStrs[0];
   const activeAcc    =React.useMemo(()=>accounts.find(a=>a.id===activeAccId)||null,[accounts,activeAccId]);
   // ── 「全アカウント」表示（要件 v1.2 F5）──────────────────────
   // 横断して「見る」ための状態。書き込み先（宛先）は既定アカウントになる
@@ -477,6 +480,17 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
       history:[...(p.history||[]),{at:nowStr(),note:wasIdea?`ネタを ${dt} に仮置きした`:`${p.datetime||"日時なし"}→${dt}`}]});
     if(ok)showToast(wasIdea?`仮置きしました（下書き・${fmtShort(dt)}）`:`${fmtShort(dt)} に動かしました`);
   },[posts,patchFields,showToast]);// eslint-disable-line react-hooks/exhaustive-deps
+  // 2026-12-01 表の「ネタを選ぶ」：ネタをその枠の日時の下書きにする。押し間違いは「元に戻す」でネタへ戻す
+  const pickIdea=React.useCallback(async(idea,dt,slotType)=>{
+    const p=posts.find(x=>x.id===idea.id);if(!p||!dt)return;
+    const n=new Date(),z=x=>String(x).padStart(2,"0"),localNow=`${fmtDate(n)}T${z(n.getHours())}:${z(n.getMinutes())}`;
+    if(dt<=localNow){showToast("過ぎた日時には入れられません");return;}
+    const before={datetime:p.datetime||null,status:p.status,postType:p.postType,history:p.history||[]};
+    const next={...p,datetime:dt,status:"draft",postType:slotType||p.postType,history:[...(p.history||[]),{at:nowStr(),note:`表の空き枠から ${dt} の下書きにした`}]};
+    const ok=await patchFields(p,{datetime:dt,status:"draft",postType:next.postType,history:next.history});
+    if(!ok)return;
+    setUndo({msg:`「${String((p.title||"").trim()||(p.memo||"").trim().split("\n")[0]||"ネタ").slice(0,24)}」を ${fmtShort(dt)} の下書きにしました`,run:async()=>{if(await patchFields(next,before))showToast("ネタに戻しました");}});
+  },[posts,patchFields,showToast,setUndo]);// eslint-disable-line react-hooks/exhaustive-deps
   // 2 本の日時を入れ替える。片方に日時が無いときは、その 1 本を相手と同じ時刻に置く
   const swapAt=React.useCallback(async(aId,bId)=>{
     const a=posts.find(x=>x.id===aId),b=posts.find(x=>x.id===bId);if(!a||!b||a.id===b.id)return;
@@ -865,7 +879,7 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
             <button aria-label="前の週" title="前の週" onClick={()=>{const d=new Date(week);d.setDate(d.getDate()-7);setWeek(d);}}
               style={{border:BD2,background:"#fff",borderRadius:6,width:26,height:26,cursor:"pointer",fontSize:14,color:"#555",display:"flex",alignItems:"center",justifyContent:"center"}}>‹</button>
             <span style={{fontWeight:600,fontSize:12.5,minWidth:165,textAlign:"center",whiteSpace:"nowrap",color:"#333"}}>
-              {weekDates[0].getMonth()+1}月{weekDates[0].getDate()}日 〜 {weekDates[6].getMonth()+1}月{weekDates[6].getDate()}日
+              {calMode==="list"?`${+tableStart.slice(5,7)}月${+tableStart.slice(8,10)}日 から 4 週`:`${weekDates[0].getMonth()+1}月${weekDates[0].getDate()}日 〜 ${weekDates[6].getMonth()+1}月${weekDates[6].getDate()}日`}
             </span>
             <button aria-label="次の週" title="次の週" onClick={()=>{const d=new Date(week);d.setDate(d.getDate()+7);setWeek(d);}}
               style={{border:BD2,background:"#fff",borderRadius:6,width:26,height:26,cursor:"pointer",fontSize:14,color:"#555",display:"flex",alignItems:"center",justifyContent:"center"}}>›</button>
@@ -874,7 +888,7 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
           </div>
           <div className="ck" style={{display:"inline-flex",gap:2,marginLeft:6}}>
             <button className={`ck-vtab ${calMode==="week"?"on":""}`} onClick={()=>setCalMode("week")}>週</button>
-            <button className={`ck-vtab ${calMode==="list"?"on":""}`} onClick={()=>setCalMode("list")}>リスト</button><GQ id="calendar" n={2} style={{alignSelf:"center"}}/>
+            <button className={`ck-vtab ${calMode==="list"?"on":""}`} onClick={()=>setCalMode("list")} title="日付順の表（今日から 4 週・日付ごとに畳める）">表</button><GQ id="calendar" n={2} style={{alignSelf:"center"}}/>
             <button className={`ck-vtab ${trayOn?"on":""}`} onClick={()=>setTrayOn(v=>!v)} title="右にネタと日時なしのアウトプットを出す">ネタの棚</button><GQ id="calendar" n={3} style={{alignSelf:"center"}}/>
           </div>
           <span style={{marginLeft:6}}><ZoomControl value={calZoom} onChange={setCalZoom}/></span>
@@ -888,7 +902,7 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
       {/* ── カレンダービュー ── */}
       {view==="calendar"&&(
         <div className="ck"><style>{PLAN_CSS}</style><div className="ck-cal"><div className="ck-cal-main">
-        {(todaySlots.length>0||missRecent.length>0)&&(()=>{
+        {calMode!=="list"&&(todaySlots.length>0||missRecent.length>0)&&(()=>{
           const done=todaySlots.filter(x=>x.done).length,left=todaySlots.filter(x=>!x.done);
           const rows=[...missRecent.filter(m=>m.ds!==today),...left.map(x=>({ds:today,s:x.s}))];
           const chip=(r,i)=>{const pt=getPostTypeStyle(r.s.postType,allPostTypes),miss=slotMiss(r.ds,r.s);
@@ -910,9 +924,10 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
           </div>;
         })()}
         {calMode==="list"?(<div style={{zoom:calZoom/100}}>
-          <CalendarList weekDates={weekDates} weekDateStrs={weekDateStrs} today={today} posts={filtered} occupied={posts} slots={visibleSlots} templates={templates} postTypes={allPostTypes}
-            dragId={dragId} setDragId={setDragId} onPlace={placeAt} onSwap={swapAt} onOpen={openPost} openNew={openNew}
-            changeStatus={changeStatusB} onBuffer={p=>setBufferFor(p)} onDone={markSlotDone} missFrom={missFrom}/></div>
+          <CalendarTable start={tableStart} today={today} nowHM={nowHM} missFrom={missFrom} posts={filtered} occupied={posts} slots={visibleSlots} allSlots={slots} templates={templates} postTypes={allPostTypes}
+            ideas={trayIdeas} filterPlatform={filterPlatform} setFilterPlatform={setFilterPlatform}
+            dragId={dragId} setDragId={setDragId} onPlace={placeAt} onPick={pickIdea} onOpen={openPost} openNew={openNew} onDone={markSlotDone}
+            keysOff={!!editing||!!preview||quickOpen||!!bufferFor||!!toOut}/></div>
         ):(
         <div style={{height:"calc(100vh - 100px)",overflow:"auto"}}>
           <div style={{display:"grid",gridTemplateColumns:"48px repeat(7, 1fr)",minWidth:860,zoom:calZoom/100}}>
