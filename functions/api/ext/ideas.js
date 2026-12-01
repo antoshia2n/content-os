@@ -4,8 +4,9 @@
  * POST { title, memo, mm_url }  → { ok, id, status }
  *   思考整理くんの枝から「コンテンツくんのネタにする」。既定のアカウントの受け箱（状態 idea・ジャンル空）に 1 件入れる。
  *   同じ mm_url（同じマップの同じ枝）のネタが既にあれば、作らずにそれを返す（2 回押し・通信のやり直しで 2 件にしない）
- *   2026-11-13 セミナー管理の流れ 便1（作る前の 1 枚に Naoki OK 19:02）：kind:"seminar" を付けると、受け箱ではなく
- *   そのアカウントの「セミナー」の種類のフォルダ（custom_post_types の名前が「セミナー」）へ入れる
+ *   2026-12-02 種類と置き場の対応表 便2（Naoki OK 08:48）：思考整理くんはマップのフォルダと表 place:{ f, t } を送る。
+ *   アカウントの mm_places（種類 → 置き場）を逆に引き、合う種類があればその種類のフォルダへ、無ければ受け箱へ入れる。
+ *   表まで合う種類を先に、次にフォルダだけを決めた種類。名前（「セミナー」）での合わせはやめた（11/13 の kind:"seminar" を置き換え）
  * GET ?ids=1,2,3               → { ok, items: [{ id, status, title }] }
  *   枝に付けた札の状態を読む。本人の行だけ・100 件まで。消されたネタは返らない（枝の札は「見つからない」になる）
  *
@@ -14,6 +15,7 @@
  */
 import { verifyIdToken } from "shia2n-core/server/db-gateway.js";
 import { fetchAccounts, genPostId, getSupabase, resolveTarget } from "../internal/_shared.js";
+import { POST_TYPE } from "../../../src/constants.js";
 
 export const ALLOW_ORIGINS = ["https://mindmap.shia2n.jp", "https://dokusho.shia2n.jp", "https://dokusho.pages.dev", "https://brain.shia2n.jp"];
 // 2026-11-11 読書くん 便3（Naoki OK 07:27）：読書くんのメモ 1 件を受け箱へ。出どころは memo_links の 1 行目（本とメモの住所）に残し、同じメモは 2 件にしない
@@ -68,17 +70,24 @@ export function ideaFields(body) {
   return { title, memo, mm_url };
 }
 
-/** そのアカウントの種類のうち、名前が「セミナー」のものの鍵。無ければ null（2026-11-13 便1） */
-export function seminarTypeOf(customTypes) {
-  const hit = (Array.isArray(customTypes) ? customTypes : []).find(c => c && typeof c.key === "string" && String(c.label || "").trim() === "セミナー");
-  return hit ? hit.key : null;
+/** マップの置き場 { f, t } に合う種類の鍵（2026-12-02 便2）。表まで同じ種類 → フォルダだけを決めた種類 の順。無ければ null */
+export function typeForPlace(mmPlaces, place) {
+  const f = place && typeof place.f === "string" && place.f ? place.f : null;
+  if (!f || !mmPlaces || typeof mmPlaces !== "object") return null;
+  const t = typeof place.t === "string" && place.t ? place.t : null;
+  const rows = Object.entries(mmPlaces).filter(([, v]) => v && v.f === f);
+  const exact = t ? rows.find(([, v]) => v.t === t) : null;
+  if (exact) return exact[0];
+  const folderOnly = rows.find(([, v]) => !v.t);
+  return folderOnly ? folderOnly[0] : null;
 }
 
-async function seminarType(sb, accountId) {
-  const r = await fetch(`${sb.url}/rest/v1/accounts?select=custom_post_types&id=eq.${encodeURIComponent(accountId)}&limit=1`, { headers: sb.headers });
-  if (!r.ok) return null;
+/** そのアカウントの対応表と種類の名前（固定の種類の名前は呼ぶ側が持つ） */
+async function placesOf(sb, accountId) {
+  const r = await fetch(`${sb.url}/rest/v1/accounts?select=mm_places,custom_post_types&id=eq.${encodeURIComponent(accountId)}&limit=1`, { headers: sb.headers });
+  if (!r.ok) return { mmPlaces: null, custom: [] };
   const [a] = await r.json();
-  return seminarTypeOf(a?.custom_post_types);
+  return { mmPlaces: a?.mm_places || null, custom: Array.isArray(a?.custom_post_types) ? a.custom_post_types : [] };
 }
 
 /** ?ids= を数の並びにする（数字だけ・重なりなし・100 件まで） */
@@ -152,24 +161,22 @@ export async function onRequest(context) {
 
     const target = resolveTarget(await fetchAccounts(sb, uid));
     if (target.error) return out({ ok: false, error: "入れ先のアカウントがありません（コンテンツくんでアカウントを作ってください）" }, origin);
-    const seminar = body?.kind === "seminar";
-    let postType = "x_post";
-    if (seminar) {
-      postType = await seminarType(sb, target.account_id);
-      if (!postType) return out({ ok: false, error: `「${target.account_name}」に「セミナー」の種類がありません（コンテンツくんの設定で種類を足してください）` }, origin);
-    }
+    const { mmPlaces, custom } = await placesOf(sb, target.account_id);
+    const hit = typeForPlace(mmPlaces, body?.place);
+    const postType = hit || "x_post";
+    const typeLabel = hit ? (custom.find(c => c && c.key === hit)?.label || POST_TYPE[hit]?.label || "") : "";
     const record = {
       id: genPostId(), user_id: uid, account_id: target.account_id, title: f.title, body: "", datetime: null,
       platform: target.platform, post_type: postType, status: "idea", source: "mindmap", memo: f.memo,
       memo_links: [], mm_url: f.mm_url, threads: [], comments: [], notion_page_id: null, genre: null,
-      history: [{ at: new Date().toISOString(), note: seminar ? "思考整理くんのセミナーのマップから「セミナー」に入れた" : "思考整理くんの枝から受け箱に入れた" }],
+      history: [{ at: new Date().toISOString(), note: hit ? `思考整理くんの枝から「${typeLabel || hit}」に入れた（種類と置き場の対応表）` : "思考整理くんの枝から受け箱に入れた" }],
     };
     const r = await fetch(`${sb.url}/rest/v1/posts?select=id,status`, {
       method: "POST", headers: { ...sb.headers, Prefer: "return=representation" }, body: JSON.stringify(record),
     });
     if (!r.ok) return out({ ok: false, error: `受け箱に入れられませんでした（${r.status}）` }, origin);
     const [made] = await r.json();
-    return out({ ok: true, id: String(made.id), status: made.status, created: true, account: target.account_name, seminar }, origin);
+    return out({ ok: true, id: String(made.id), status: made.status, created: true, account: target.account_name, type_label: typeLabel || null }, origin);
   } catch (e) {
     console.error("[ext/ideas]", e);
     return out({ ok: false, error: "中で止まりました。少しおいてもう一度試してください" }, origin);
