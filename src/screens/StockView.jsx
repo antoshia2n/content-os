@@ -17,7 +17,7 @@ import { I, ST_COLOR, OUT_FLOW, SLEEP, store, fmtDt, toLocal, kNum, textOf, head
 // 前からの読み口（PanelView など）のために、分けた部品もここから出す
 export { CK_CSS, CK_PHONE_CSS, AccountPill, ToOutModal, BRAND_ICON, nextFreeSlot, fmtDt } from "./StockParts.jsx";
 
-export function StockView({ mode, uid, owner = false, onClearSamples, accountId, posts, postTypes, slots, today, readOnly,
+export function StockView({ mode, uid, owner = false, onClearSamples, accountId, posts, postTypes, mmPlaces = null, slots, today, readOnly,
   onOpen, saveToDb, patchFields, changeStatus, onDelete, showToast, onToOut, renderSheet, navOn, setNavOn, keysOff, onMode,
   trash = [], onRestore, onPurge, onNewIdea, onNewOut, onUndoBar }) {
   const keyBase = `contentos.stock.${accountId}`;
@@ -53,7 +53,7 @@ export function StockView({ mode, uid, owner = false, onClearSamples, accountId,
   }, [changeStatus, showToast]);
   // 2026-11-03 思考整理くんとの連携 便 1：ネタから構成のマップを作る（持ち主だけ。思考整理くんは持ち主だけが使える）
   const [making, setMaking] = useState(null);
-  const mkMap = async p => { if (making) return; setMaking(p.id); try { await makeStructure(p, url => patch(p, { mm_url: url }), showToast, postTypes); } finally { setMaking(null); } };
+  const mkMap = async p => { if (making) return; setMaking(p.id); try { await makeStructure(p, url => patch(p, { mm_url: url }), showToast, mmPlaces); } finally { setMaking(null); } };
   const mapBtn = p => !owner || readOnly ? null : p.mm_url
     ? <a className="ck-ghost" href={p.mm_url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }} aria-label={`「${headOf(p) || "空のネタ"}」の構成のマップを別のタブで開く`}>構成を開く ↗</a>
     : <button className="ck-ghost" onClick={() => mkMap(p)} aria-busy={making === p.id} aria-label={`「${headOf(p) || "空のネタ"}」から構成のマップを作って別のタブで開く`}>{making === p.id ? "作っています…" : "構成をつくる →"}</button>;

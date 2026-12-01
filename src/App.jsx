@@ -345,6 +345,7 @@ function App({uid,panel=false,owner=false}){
   const targetAcc    =React.useMemo(()=>accounts.find(a=>a.id===targetAccId)||null,[accounts,targetAccId]);
   // アカウント固有のカスタム投稿タイプ（POST_TYPEにマージして使う）
   const allPostTypes =React.useMemo(()=>mergePostTypes(activeAcc||targetAcc),[activeAcc,targetAcc]);
+  const mmPlaces     =(activeAcc||targetAcc)?.mm_places||null; // 2026-12-02 種類と置き場の対応表（思考整理くんのどのフォルダ・表へマップを作るか）
   // 2026-11-08 ゴミ箱に入れたものは、どの画面にも出さない（ゴミ箱の画面だけが trash を読む）
   const postsWithTrash=React.useMemo(()=>isAllAccounts
     ?Object.values(allPosts).flat()
@@ -863,7 +864,7 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
 
       {/* ── ネタ帳・アウトプット（2026-10-23 作り直し 1便） ── */}
       {(view==="idea"||view==="out")&&(targetAccId||isClient)&&(
-        <StockView key={`${view}-${targetAccId}`} mode={view} uid={uid} owner={owner} onClearSamples={()=>clearSamples(targetAccId)} accountId={targetAccId} posts={posts} postTypes={allPostTypes}
+        <StockView key={`${view}-${targetAccId}`} mode={view} uid={uid} owner={owner} onClearSamples={()=>clearSamples(targetAccId)} accountId={targetAccId} posts={posts} postTypes={allPostTypes} mmPlaces={mmPlaces}
           slots={slots} today={today} readOnly={isClient}
           onOpen={openPost} saveToDb={saveToDb} patchFields={patchFields} changeStatus={changeStatusB} onDelete={trashWithUndo} showToast={showToast}
           trash={trash} onRestore={restoreFromTrash} onPurge={deleteWithUndo} onUndoBar={(msg,run)=>setUndo({msg,run})}
@@ -1115,7 +1116,7 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
       {/* ── モーダル群 ── */}
       {/* 2026-11-07 Notion の形へ 便②：プレビューの窓はなくした。開くときは下の決まりで、いつもエディタへ直接入る */}
 
-      {editing&&<EditorModal uid={isAdmin?uid:null} slots={isAdmin?slots:[]} post={{postType:'x_post',body:'',memo:'',memoLinks:[],comments:[],history:[],account_id:targetAccId,...editing}} onSave={panel?(async p=>{await save(markSaved(p));setPreview(null);setEditing(null);}):(p=>save(markSaved(p)))} onDuplicate={panel?undefined:handleDuplicate} onRepost={panel?undefined:(p=>setRepostTgt(p))} onDelete={panel?undefined:trashWithUndo} onClose={closeEditor} allPosts={posts} accounts={switchableAccounts} compact={panel} onAutoSave={autoSaveIdea} onSentToNotion={panel&&owner?sentToNotion:undefined} owner={owner} templates={templates} postTypes={shownPostTypes} onManageTemplates={id=>setShowTemplates(typeof id==="string"?{id}:(id&&id.kind)?{kind:id.kind}:true)}/>}
+      {editing&&<EditorModal uid={isAdmin?uid:null} slots={isAdmin?slots:[]} post={{postType:'x_post',body:'',memo:'',memoLinks:[],comments:[],history:[],account_id:targetAccId,...editing}} onSave={panel?(async p=>{await save(markSaved(p));setPreview(null);setEditing(null);}):(p=>save(markSaved(p)))} onDuplicate={panel?undefined:handleDuplicate} onRepost={panel?undefined:(p=>setRepostTgt(p))} onDelete={panel?undefined:trashWithUndo} onClose={closeEditor} allPosts={posts} accounts={switchableAccounts} compact={panel} onAutoSave={autoSaveIdea} onSentToNotion={panel&&owner?sentToNotion:undefined} owner={owner} templates={templates} postTypes={shownPostTypes} mmPlaces={panel?(panelAcc?.mm_places||null):mmPlaces} onManageTemplates={id=>setShowTemplates(typeof id==="string"?{id}:(id&&id.kind)?{kind:id.kind}:true)}/>}
       {showTemplates&&<TemplatesModal uid={uid} templates={templates} setTemplates={setTemplates} postTypes={shownPostTypes} initialId={showTemplates?.id||null} initialKind={showTemplates?.kind||"body"} posts={posts} onOpenPost={p=>{setShowTemplates(false);openPost(p);}} onClose={()=>setShowTemplates(false)}/>}
       {showRequests&&isAdmin&&<RequestsModal uid={uid} posts={allPosts} templates={templates} onOpen={p=>{setShowRequests(false);openPost(p);}} onClose={()=>setShowRequests(false)} showToast={showToast}/>}
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useDialogFocus } from "../lib/useDialogFocus.js";
 import { POST_TYPE, COLORS, BD, BD2, S } from "../constants.js";
 import { Btn } from "../components/shared.jsx";
+import { getPlaces } from "../lib/mindmapLink.js";
 
 const INP = { ...S.inp, padding: "6px 10px", width: "100%", boxSizing: "border-box" };
 
@@ -127,6 +128,62 @@ function PostTypeManager({ activeAcc, onUpdate }) {
           追加
         </button>
       </div>
+    </div>
+  );
+}
+
+/* ── 種類と置き場の対応表（2026-12-02 Naoki OK 08:11）──
+ * 種類ごとに「構成をつくる →」で作るマップを、思考整理くんのどのフォルダ・表へ入れるかを 1 か所で決める。
+ * 名前ではなく id で持つので、思考整理くんでフォルダや表の名前を変えても外れない。決めていない種類は「記事」のフォルダ */
+const placeKey = v => (v && v.f ? `${v.f}|${v.t || ""}` : "");
+function PlaceMapper({ activeAcc, onUpdate }) {
+  const [places, setPlaces] = useState(undefined); // undefined＝読み中・null＝使えない
+  const [err, setErr] = useState("");
+  const [map, setMap] = useState(activeAcc?.mm_places || {});
+  useEffect(() => { setMap(activeAcc?.mm_places || {}); }, [activeAcc?.id]);
+  useEffect(() => {
+    let off = false;
+    getPlaces().then(p => { if (!off) setPlaces(p); }).catch(e => { if (!off) { setPlaces(null); setErr(e.message || "読めませんでした"); } });
+    return () => { off = true; };
+  }, []);
+  if (places === null && !err) return null;
+  const types = [...Object.entries(POST_TYPE), ...(activeAcc?.custom_post_types || []).map(c => [c.key, c])];
+  const opts = places ? places.folders.flatMap(f => [
+    { v: `${f.id}|`, l: `${f.name}（表に入れない）` },
+    ...places.tables.filter(t => t.fid === f.id).map(t => ({ v: `${f.id}|${t.id}`, l: `${f.name} / ${t.name}` })),
+  ]) : [];
+  const pick = (key, v) => {
+    const next = { ...map };
+    if (!v) delete next[key];
+    else { const [f, t] = v.split("|"); next[key] = t ? { f, t } : { f }; }
+    setMap(next);
+    onUpdate(activeAcc.id, { mm_places: next });
+  };
+  return (
+    <div style={{ marginTop: 22 }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: "#736a62", letterSpacing: 0.5, marginBottom: 4 }}>
+        思考整理くんの置き場
+      </div>
+      <div style={{ fontSize: 12, color: "#736a62", marginBottom: 10 }}>
+        「構成をつくる →」で作るマップを入れる場所。決めていない種類は「記事」のフォルダに入ります
+      </div>
+      {err ? <div style={{ fontSize: 12, color: "#b91c1c" }}>{err}</div>
+        : places === undefined ? <div style={{ fontSize: 12, color: "#736a62" }}>読み込み中…</div>
+        : types.map(([k, v]) => {
+          const cur = placeKey(map[k]);
+          const lost = cur && !opts.some(o => o.v === cur);
+          return (
+            <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: v.dot || v.color, flexShrink: 0 }} />
+              <span style={{ width: 96, flexShrink: 0, fontSize: 12, fontWeight: 600, color: "#333" }}>{v.label}</span>
+              <select value={lost ? "" : cur} onChange={e => pick(k, e.target.value)} aria-label={`${v.label}のマップの置き場`} style={{ ...INP, flex: 1, padding: "4px 8px", fontSize: 12 }}>
+                <option value="">記事のフォルダ（決めていない）</option>
+                {opts.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+              </select>
+              {lost && <span style={{ fontSize: 11, color: "#b91c1c", whiteSpace: "nowrap" }}>選んだ場所がありません</span>}
+            </div>
+          );
+        })}
     </div>
   );
 }
@@ -343,7 +400,7 @@ export function AccountSettings({
 
           {tab === "types" && (
             activeAcc
-              ? <PostTypeManager activeAcc={activeAcc} onUpdate={onUpdate} />
+              ? <><PostTypeManager activeAcc={activeAcc} onUpdate={onUpdate} /><PlaceMapper activeAcc={activeAcc} onUpdate={onUpdate} /></>
               : <div style={{ fontSize: 12, color: "#736a62", textAlign: "center", paddingTop: 24 }}>アカウントを選択してください</div>
           )}
         </div>
