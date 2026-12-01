@@ -192,6 +192,12 @@ function App({uid,panel=false,owner=false}){
     let sh=null;
     try{
       sh=mountAppShell({appId:"content-os",appName:"コンテンツくん",guide:true,manual:MANUAL,keys:KEYS,
+        // 2026-12-02 上の帯の整理（Naoki OK 08:29）：設定の入口を右上の丸 → 設定 の 1 か所に。名前も「アカウントと種類」にそろえた
+        settings:isAdmin?[
+          {label:"アカウントと種類",note:"アカウント・種類・思考整理くんの置き場・共有リンク",run:()=>setShowAccountSettings(true)},
+          {label:"型",note:"よく使う書き出し・構成・依頼の型",run:()=>setShowTemplates(true)},
+          {label:"書き出し",note:"AI 用・ファイル・CSV",run:()=>setShowExport("ai")},
+        ]:[],
         tours:makeTours({go:v=>{setView(v);return new Promise(r=>setTimeout(r,120));}}),
         // 2026-11-01 閉じる前（pagehide）ではログアウトの後になるので、ログアウトの前に今日の字数などを書き切る。書けなければ止める
         // 2026-11-01 書き込みが返ってこないときも止まり続けないよう、10 秒で打ち切って失敗とみなす
@@ -237,7 +243,6 @@ function App({uid,panel=false,owner=false}){
   // 2026-11-10 便2：状態・種類とも複数選べる（空 = すべて）
   const [filterStatus,       setFilter]             = useState([]);
   const [filterPlatform,     setFilterPlatform]     = useState([]);
-  const [showShare,          setShowShare]          = useState(false);
   const [showAccountSettings,setShowAccountSettings]= useState(false);
   const [repostTgt,          setRepostTgt]          = useState(null);
   const setDeleteConfirm=React.useCallback(()=>{},[]); // 2026-11-03 便 C：確かめの窓は無くした（usePostActions に渡すだけ）
@@ -310,15 +315,6 @@ function App({uid,panel=false,owner=false}){
     if(tpl.length)setTemplates(prev=>prev.filter(t=>t.name!==SAMPLE_TEMPLATE_NAME));
     showToast(`見本を ${n} 件消しました`);
   },[allPosts,setAllPosts,templates,uid,showToast]);
-  const shareRef=useRef(null);
-  useEffect(()=>{
-    if(!showShare)return;
-    const h=e=>{if(shareRef.current&&!shareRef.current.contains(e.target))setShowShare(false);};
-    // 2026-11-18 見直し：Esc でも閉じ、閉じたら「…」のボタンへ戻る（5b の「窓」の決まり）
-    const k=e=>{if(e.key==="Escape"){e.stopPropagation();setShowShare(false);shareRef.current?.querySelector("button")?.focus();}};
-    document.addEventListener("mousedown",h);document.addEventListener("keydown",k,true);
-    return()=>{document.removeEventListener("mousedown",h);document.removeEventListener("keydown",k,true);};
-  },[showShare]);
 
   const [today,setToday]=useState(()=>fmtDate(new Date()));
   // 「今」は端末の時刻（日本時間）で持つ。投稿の日時も日本時間の文字なので、世界標準時で比べると 9 時間ずれる
@@ -819,42 +815,12 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
           {isAdmin&&(
             <>
               <span className="ck-sep" aria-hidden="true"/>
-              <div ref={shareRef} style={{position:"relative"}} data-tour="settings">
-                <button className={`ck-ico ${showShare?"on":""}`} onClick={()=>setShowShare(s=>!s)} aria-label={reviewCount?`その他（確認待ちの依頼 ${reviewCount} 件）`:"その他"} aria-expanded={showShare} title="その他" style={{position:"relative"}}>
-                  {reviewCount>0&&<span aria-hidden="true" style={{position:"absolute",top:-3,right:-3,minWidth:17,height:17,borderRadius:99,background:"#b45309",color:"#fff",fontSize:11,fontWeight:800,display:"grid",placeItems:"center",padding:"0 4px",lineHeight:1}}>{reviewCount}</span>}
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-                </button>
-                {showShare&&(
-                  <div style={{position:"absolute",right:0,top:"calc(100% + 6px)",background:"#fff",border:BD2,borderRadius:12,padding:6,zIndex:100,width:200,boxShadow:"0 8px 24px rgba(0,0,0,.1)",display:"flex",flexDirection:"column",gap:1}}>
-                    {[
-                      [reviewCount?`依頼の一覧（確認待ち ${reviewCount}）`:"依頼の一覧",()=>{setShowRequests(true);setShowShare(false);}],
-                      ["型の管理",()=>{setShowTemplates(true);setShowShare(false);}],
-                      ["書き出し（AI 用・ファイル・CSV）",()=>{setShowExport("ai");setShowShare(false);}], // 2026-11-03 便 C：3 つとも同じ窓だったので 1 つに。窓の中のタブで選ぶ
-                      [owner?"クライアント管理":"アカウントの設定",()=>{setShowAccountSettings(true);setShowShare(false);}],
-                    ].map(([label,fn])=>(
-                      <button key={label} onClick={fn}
-                        style={{border:"none",background:"none",borderRadius:7,padding:"8px 11px",fontSize:12,fontWeight:500,color:"#333",cursor:"pointer",textAlign:"left"}}
-                        onMouseEnter={e=>e.currentTarget.style.background="#f5f0eb"}
-                        onMouseLeave={e=>e.currentTarget.style.background="none"}>
-                        {label}
-                      </button>
-                    ))}
-                    {owner&&<div style={{borderTop:BD2,marginTop:2,paddingTop:6}}>{/* 共有リンクは Naoki がクライアントに見せる用。会員には出さない（2026-10-28） */}
-                      <div style={{fontSize:12,color:"#736a62",fontWeight:600,padding:"2px 11px 5px",letterSpacing:".4px"}}>共有リンク</div>
-                      {accounts.map(acc=>(
-                        <div key={acc.id} style={{...S.row,gap:7,padding:"5px 11px"}}>
-                          <span style={{width:6,height:6,borderRadius:"50%",background:acc.color,flexShrink:0}}/>
-                          <span style={{fontSize:12,fontWeight:600,flex:1,color:"#333"}}>{acc.name}</span>
-                          <button onClick={()=>{copyShareLink(acc.id);setShowShare(false);}}
-                            style={{background:"#b45309",border:"none",borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,color:"#fff",cursor:"pointer"}}>
-                            コピー
-                          </button>
-                        </div>
-                      ))}
-                    </div>}
-                  </div>
-                )}
-              </div>
+              {/* 2026-12-02 上の帯の整理（Naoki OK 08:29）：「…」をなくし、毎日見る依頼だけを数つきで外に出す。
+                  アカウントと種類・型・書き出しは右上の丸 → 設定（共通の外枠の settings）へ。共有リンクは「アカウントと種類」のクライアントの欄にある */}
+              <button className={`ck-req${reviewCount?" has":""}`} data-tour="requests" onClick={()=>setShowRequests(true)}
+                title={reviewCount?`依頼の一覧（確認待ち ${reviewCount} 件）`:"依頼の一覧"} aria-label={reviewCount?`依頼の一覧（確認待ち ${reviewCount} 件）`:"依頼の一覧"}>
+                依頼{reviewCount>0&&<span className="n" aria-hidden="true">{reviewCount}</span>}
+              </button>
             </>
           )}
           {!isClient&&<span ref={shellSlot} className="shell-slot" style={{display:"inline-flex",alignItems:"center"}}/>}
@@ -880,9 +846,8 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
       {/* ── カレンダーナビ ── */}
       {view==="calendar"&&(
         <div className="ck" style={{background:"#fff",borderBottom:BD2,padding:"5px 16px",display:"flex",alignItems:"center",gap:7,flexShrink:0,flexWrap:"wrap",rowGap:4}}>
-          {activeAcc&&<span style={{width:7,height:7,borderRadius:"50%",background:activeAcc.color,display:"inline-block"}}/>}
-          <span style={{fontWeight:700,fontSize:12.5,color:"#555",whiteSpace:"nowrap"}}>{activeAcc?.name}</span>
-          <div style={{...S.row,gap:4,marginLeft:4}}>
+          {/* 2026-12-02 上の帯の整理：ここのアカウント名は上の帯と二重なので消した */}
+          <div style={{...S.row,gap:4}}>
             <button aria-label="前の週" title="前の週" onClick={()=>{const d=new Date(week);d.setDate(d.getDate()-7);setWeek(d);}}
               style={{border:BD2,background:"#fff",borderRadius:6,width:26,height:26,cursor:"pointer",fontSize:14,color:"#555",display:"flex",alignItems:"center",justifyContent:"center"}}>‹</button>
             <span style={{fontWeight:600,fontSize:12.5,minWidth:165,textAlign:"center",whiteSpace:"nowrap",color:"#333"}}>
@@ -1131,7 +1096,7 @@ const visibleSlots=React.useMemo(()=>!filterPlatform.length?slots:slots.filter(s
           activeAcc={activeAcc}
           onUpdate={updateAccount}
           onAdd={owner?addAccount:undefined} /* 会員は 1 メールにアカウント 1 つ（2026-10-28 Naoki「基本的に 1 メアド 1 アカウント」）。複数はプランの決まりができてから */
-          onCopyLink={copyShareLink}
+          onCopyLink={owner?copyShareLink:undefined} /* 2026-12-02 共有リンクは Naoki だけ（前は「…」の中の owner だけの欄にあった） */
           onSetDefault={setDefaultAccount}
           onSetActive={setAccountActive}
           onMove={moveAccount}
