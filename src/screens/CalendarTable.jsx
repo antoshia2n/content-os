@@ -7,7 +7,11 @@
 // 枠に合わない投稿は「手動」（配信計画にない予定）として並ぶ。空き枠は「＋ ネタを選ぶ」でネタを選ぶと、その日時の下書きになる。
 // 引用・告知の枠は、もとの枠の下に小さくぶら下げ、相手と「済」を出す（済の決めは 2026-11-20 のまま）。
 // 便2（マップの列）・便3（思考整理くんのマップから AI の案）は、この画面に列と帯を足す形で入れる。
+// 2026-12-01 20:00 見直し（Naoki「セミナーとかを選ぶと他が非表示になる必要はない」「左の＞を押さなくても展開」「コードレビューと UI・UX チェック」）：
+//   種類のチップは「選んだものだけ出す」から「全部出ていて、押した種類だけ隠す／戻す」へ。日付の行はどこを押しても畳む／開く。
+//   小窓は body へ出す（カレンダーの表示倍率で位置がずれないように）。表は自分の中でスクロールし、見出しの行が上に残る。
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getPostTypeStyle, STATUS, slotTime, stripHtml, isRelType, REL_TYPES, fmtDate } from "../constants.js";
 import { slotMatchesDate } from "./CalendarView.jsx";
 import { effSlot } from "../lib/materials.js";
@@ -19,6 +23,7 @@ const W = ["日", "月", "火", "水", "木", "金", "土"];
 const DAYS = 28;
 const OPEN_AHEAD = 3; // 最初に開いておく日数（今日から）
 const FOLD_KEY = "contentos.table.fold";
+const OUT_ST = ["draft", "review", "waiting", "reserved", "published"];
 const headOf = p => (p.title || "").trim() || (p.memo || "").trim().split("\n")[0] || stripHtml(p.body || "").trim().slice(0, 60);
 const md = ds => `${+ds.slice(5, 7)}/${+ds.slice(8, 10)}`;
 const dow = ds => W[new Date(ds + "T00:00").getDay()];
@@ -31,12 +36,16 @@ export const TABLE_CSS = `
 .ck-tbbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:8px}
 .ck-tbchip{height:30px;padding:0 11px;border:1px solid var(--line);border-radius:99px;background:var(--panel);font-size:13px!important;font-weight:600;color:var(--muted);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .ck-tbchip i{width:8px;height:8px;border-radius:50%}
-.ck-tbchip[aria-pressed=true]{border-color:var(--fg)!important;color:var(--fg);background:var(--soft)}
+.ck-tbchip[aria-pressed=true]{color:var(--fg)}
+.ck-tbchip[aria-pressed=false]{color:var(--faint);background:var(--soft);text-decoration:line-through;text-decoration-color:var(--field)}
+.ck-tbchip[aria-pressed=false] i{background:transparent!important;box-shadow:inset 0 0 0 1.5px var(--field)}
+.ck-tbchip.all[aria-pressed=true]{border-color:var(--fg)!important;background:var(--soft);text-decoration:none}
+.ck-tbchip.all[aria-pressed=false]{text-decoration:none;background:var(--panel);color:var(--muted)}
 .ck-tbbar .r{margin-left:auto;display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .ck-tbbtn{height:30px;padding:0 10px;border-radius:8px;font-size:13px!important;font-weight:700;color:var(--muted);white-space:nowrap}
 .ck-tbbtn:hover{background:var(--soft);color:var(--fg)}
 .ck-tbbtn.pri{background:var(--accent-ink);color:#fff}.ck-tbbtn.pri:hover{background:#92400e;color:#fff}
-.ck-tbw{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:auto}
+.ck-tbw{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:calc(100vh - 170px)}
 .ck-tbt{border-collapse:separate;border-spacing:0;width:100%;min-width:760px}
 .ck-tbt th{position:sticky;top:0;z-index:2;background:var(--soft);text-align:left;font-size:12px;font-weight:700;color:var(--faint);padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 .ck-tbt td{padding:5px 10px;vertical-align:middle;font-size:13.5px}
@@ -44,8 +53,11 @@ export const TABLE_CSS = `
 .ck-tbt tr.it:hover td{background:var(--rowhover)}
 .ck-tbt tr.cur td{background:var(--accent-bg)!important}
 .ck-tbt tr.cur td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.ck-tbt tr.it[draggable=true] .ck-tbti{cursor:grab}
+.ck-tbt tr.it.dragging{opacity:.4}
 .ck-tbt tr.it.drop td{background:var(--accent-bg);box-shadow:inset 0 0 0 1px var(--accent)}
-.ck-tbt tr.dh td{padding:0;border-top:1px solid var(--hair)}
+.ck-tbt tr.dh td{padding:0;border-top:1px solid var(--hair);cursor:pointer}
+.ck-tbt tr.dh:hover td{background:var(--rowhover)}
 .ck-tbt tr.dh.today td{background:#fffaf0}
 .ck-tbt tr.dh.miss td{background:#fef2f2}
 .ck-tbt tr.wk td{padding:14px 12px 4px;font-size:12px;font-weight:700;color:var(--faint)}
@@ -92,6 +104,9 @@ export const TABLE_CSS = `
 .ck-tbst{font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;white-space:nowrap}
 .ck-tbst.draft{padding:0;color:var(--faint);font-weight:600}
 .ck-tbst.miss{background:#fef2f2;color:var(--warn)}
+.ck-tbsel{appearance:none;-webkit-appearance:none;border:0!important;font-family:inherit;font-size:12px!important;font-weight:700;padding:2px 8px;border-radius:6px;cursor:pointer;max-width:110px}
+.ck-tbsel.draft{background:transparent;color:var(--faint);font-weight:600;padding-left:0}
+.ck-tbsel:hover{box-shadow:inset 0 0 0 1px var(--field)}
 .ck-tbt td.memo{color:var(--faint);font-size:12.5px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-tbman{display:inline-block;font-size:12px;font-weight:700;color:var(--muted);border:1px dashed var(--field);border-radius:5px;padding:0 5px;margin-right:6px}
 .ck-tbkeys{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--faint);padding:10px 2px}
@@ -110,7 +125,7 @@ export const TABLE_CSS = `
 .ck-tbform .full{grid-column:1/-1}
 .ck-tbform .ft{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin-top:4px}
 .ck-tbform .ft small{color:var(--faint);font-size:12px;margin-right:auto}
-@media (max-width:760px){.ck-tbt td.memo,.ck-tbt th.memo{display:none}.ck-tbt td.t{padding-left:16px}.ck-tbkeys{display:none}}
+@media (max-width:760px){.ck-tb{padding:8px 8px 72px}.ck-tbt{min-width:0}.ck-tbt td.memo,.ck-tbt th.memo{display:none}.ck-tbt td.t,.ck-tbt th:first-child{padding-left:12px!important;width:58px}.ck-tbt td.k{width:auto}.ck-tbt td.s{width:auto}.ck-tbt td.n{min-width:0}.ck-tbti,.ck-tbpick{max-width:none}.ck-tbrel{flex-wrap:wrap;gap:2px 6px}.ck-tbrel>span{white-space:normal}.ck-tbrel .tg{max-width:none}.ck-tbsel{max-width:88px}.ck-tbt td.k{padding-left:4px;padding-right:4px}.ck-tbfold{min-width:0}.ck-tbdh{flex-wrap:wrap;row-gap:0}.ck-tbkeys{display:none}.ck-tbbar .r{margin-left:0}.ck-tbw{max-height:none}}
 @media (pointer:coarse){.ck-tbfold,.ck-tbadd,.ck-tbpick,.ck-tbchip{min-height:44px}.ck-tbpop input,.ck-tbpop select{font-size:16px}}
 `;
 
@@ -177,7 +192,10 @@ function place(el, anchor) {
   if (!el || !anchor) return;
   const b = anchor.getBoundingClientRect();
   el.style.left = Math.max(12, Math.min(b.left, innerWidth - el.offsetWidth - 12)) + "px";
-  el.style.top = Math.max(12, Math.min(b.bottom + 6, innerHeight - el.offsetHeight - 12)) + "px";
+  // 下に入りきらないときは、押した所の上に出す（押した所を隠さないように）
+  const below = b.bottom + 6, h = el.offsetHeight;
+  const top = below + h + 12 <= innerHeight ? below : (b.top - h - 6 >= 12 ? b.top - h - 6 : Math.max(12, innerHeight - h - 12));
+  el.style.top = top + "px";
 }
 
 // ── ネタを選ぶ小窓 ──
@@ -200,7 +218,7 @@ function PickPop({ row, anchor, ideas, postTypes, onPick, onWrite, onClose }) {
   const choose = i => { const it = items.all[i]; if (!it) return; if (it.nw) onWrite(q.trim()); else onPick(it); };
   let n = 0;
   const li = p => { const i = n++; return <li key={p.id} className={`o ${i === sel ? "on" : ""}`} role="option" aria-selected={i === sel} onMouseDown={e => e.preventDefault()} onClick={() => choose(i)}><span>{headOf(p) || "（空のネタ）"}</span><small>{p.genre || ""}{ptOf(p) !== row.pt ? `${p.genre ? "・" : ""}${getPostTypeStyle(ptOf(p), postTypes).label}` : ""}</small></li>; };
-  return <div ref={box} className="ck-tbpop" role="dialog" aria-label="ネタを選ぶ">
+  return createPortal(<div className="ck"><div ref={box} className="ck-tbpop" role="dialog" aria-label="ネタを選ぶ">
     <div className="h"><span className="ck-tbk" style={{ color: st.color }}><i style={{ background: st.dot }} />{st.label}</span><span>{md(row.ds)}（{dow(row.ds)}）{row.t} の枠に入れるネタ</span></div>
     <input ref={inp} value={q} placeholder="ネタを探す（名前・ジャンル）" aria-label="ネタを探す" autoComplete="off"
       onChange={e => { setQ(e.target.value); setSel(0); }}
@@ -216,9 +234,9 @@ function PickPop({ row, anchor, ideas, postTypes, onPick, onWrite, onClose }) {
       {items.fit.map(li)}
       {items.other.length > 0 && <li className="g">ほかのネタ</li>}
       {items.other.map(li)}
-      {(() => { const i = n++; return <li className={`o nw ${i === sel ? "on" : ""}`} role="option" aria-selected={i === sel} onMouseDown={e => e.preventDefault()} onClick={() => choose(i)}><span>＋ {q.trim() ? `「${q.trim()}」を` : ""}新しく書く</span></li>; })()}
+      {(() => { const i = n++; return <li className={`o nw ${i === sel ? "on" : ""}`} role="option" aria-selected={i === sel} onMouseDown={e => e.preventDefault()} onClick={() => choose(i)}><span>＋ {q.trim() ? `「${q.trim()}」をこの枠に入れる` : "新しく書く"}</span></li>; })()}
     </ul>
-  </div>;
+  </div></div>, document.body);
 }
 
 // ── 配信計画にない予定を追加する小窓 ──
@@ -233,7 +251,7 @@ function AddPop({ day, anchor, today, postTypes, onAdd, onClose }) {
     document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
   }, [anchor, onClose]);
   const go = () => { if (!d) { setErr("日付を入れてください"); return; } if (!t) { setErr("時刻を入れてください"); return; } onAdd(`${d}T${t}`, { title: title.trim(), postType: k }); };
-  return <div ref={box} className="ck-tbpop" role="dialog" aria-label="配信計画にない予定を追加">
+  return createPortal(<div className="ck"><div ref={box} className="ck-tbpop" role="dialog" aria-label="配信計画にない予定を追加">
     <div className="h">配信計画にない予定を追加</div>
     <form className="ck-tbform" onSubmit={e => { e.preventDefault(); go(); }}
       onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); } else if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(true); } }}>
@@ -242,15 +260,17 @@ function AddPop({ day, anchor, today, postTypes, onAdd, onClose }) {
       <label className="full">種類<select value={k} onChange={e => setK(e.target.value)}>{types.map(([key, v]) => <option key={key} value={key}>{v.label}</option>)}</select></label>
       <label className="full">タイトル<input value={title} onChange={e => setTitle(e.target.value)} placeholder="空でもよい（あとで書ける）" autoComplete="off" /></label>
       {err && <div className="full" role="alert" style={{ color: "var(--warn)", fontSize: 12.5 }}>{err}</div>}
-      <div className="ft"><small>⌘／Ctrl＋Enter で追加。書く画面が開きます</small>
+      <div className="ft"><small>⌘／Ctrl＋Enter で追加。タイトルが空なら書く画面が開きます</small>
         <button type="button" className="ck-tbbtn" onClick={() => onClose(true)}>キャンセル</button>
         <button type="submit" className="ck-tbbtn pri">追加</button></div>
     </form>
-  </div>;
+  </div></div>, document.body);
 }
 
 export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, slots, allSlots, templates, postTypes, ideas,
-  filterPlatform, setFilterPlatform, dragId, setDragId, onPlace, onPick, onOpen, openNew, onDone, keysOff }) {
+  filterPlatform, setFilterPlatform, dragId, setDragId, onPlace, onPick, onOpen, openNew, onAdd, onDone, onStatus, keysOff }) {
+  // タイトルがあればその場で表に入れる（書く画面で何も書かずに閉じると消えてしまうため）。空なら書く画面を開く
+  const addAt = (dt, o) => { if (o.title && onAdd) onAdd(dt, o); else openNew(dt, o); };
   const [fold, setFold] = useState(readFold);
   const [onlyEmpty, setOnlyEmpty] = useState(false);
   const [cur, setCur] = useState(null);
@@ -269,17 +289,29 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
 
   // 種類で切り替え（右の「絞り込み」の種類と同じものを動かす）
   const relKeys = Object.keys(REL_TYPES);
-  const chipTypes = useMemo(() => { const ks = new Set(); (slots || []).forEach(s => { if (!isRelType(ptOf(s))) ks.add(ptOf(s)); }); (posts || []).forEach(p => { if (p.datetime && p.datetime >= today && !isRelType(ptOf(p))) ks.add(ptOf(p)); }); return [...ks]; }, [slots, posts, today]);
-  const hasRel = (slots || []).some(s => isRelType(ptOf(s)));
+  // チップは絞り込む前の全部の枠・予定から作る（隠した種類のチップも残して、押せば戻せるように）
+  const chipTypes = useMemo(() => { const ks = new Set(); (allSlots || slots || []).forEach(s => { if (!isRelType(ptOf(s))) ks.add(ptOf(s)); }); (occupied || posts || []).forEach(p => { if (p.status !== "idea" && p.datetime && p.datetime >= today && !isRelType(ptOf(p))) ks.add(ptOf(p)); }); return [...ks]; }, [allSlots, slots, occupied, posts, today]);
+  const hasRel = (allSlots || slots || []).some(s => isRelType(ptOf(s)));
   const fp = filterPlatform || [];
-  const isRelChip = fp.length > 0 && fp.every(k => relKeys.includes(k));
-  const chip = (key, label, dot, keys) => { const on = key === "all" ? !fp.length : key === "rel" ? isRelChip : fp.length === 1 && fp[0] === key;
-    return <button key={key} type="button" className="ck-tbchip" aria-pressed={on} onClick={() => setFilterPlatform(on && key !== "all" ? [] : keys)}>{dot && <i style={{ background: dot }} />}{label}</button>; };
+  // 出す種類：空なら全部。チップを押すと、その種類だけ隠す／戻す（ほかは出したまま）
+  const allTypeKeys = Object.keys(postTypes || {});
+  const shownSet = new Set(fp.length ? fp : allTypeKeys);
+  const isShown = keys => keys.every(k => shownSet.has(k));
+  const toggleTypes = keys => {
+    const next = new Set(shownSet), hide = isShown(keys);
+    keys.forEach(k => hide ? next.delete(k) : next.add(k));
+    if (![...next].some(k => chipTypes.includes(k) || relKeys.includes(k))) return; // 全部を隠すことはしない（何も出なくなるため）
+    setFilterPlatform(allTypeKeys.every(k => next.has(k)) ? [] : [...next]);
+  };
+  const chip = (key, label, dot, keys) => {
+    if (key === "all") return <button key="all" type="button" className="ck-tbchip all" aria-pressed={!fp.length} onClick={() => setFilterPlatform([])}>全部</button>;
+    const on = isShown(keys);
+    return <button key={key} type="button" className="ck-tbchip" aria-pressed={on} title={on ? `${label}を隠す` : `${label}を出す`} onClick={() => toggleTypes(keys)}>{dot && <i style={{ background: dot }} />}{label}</button>; };
 
   // 行の並び（キー操作用）
   const order = [];
   if (miss.length) { order.push("d:miss"); if (isOpen("miss")) miss.forEach(r => order.push(r.id)); }
-  days.forEach(d => { order.push("d:" + d.ds); if (isOpen(d.ds)) d.rows.forEach(r => order.push(r.id)); });
+  days.forEach(d => { if (!d.rows.length && (filterPlatform || []).length) return; order.push("d:" + d.ds); if (isOpen(d.ds)) d.rows.forEach(r => order.push(r.id)); });
   const rowById = id => miss.find(r => r.id === id) || days.flatMap(d => d.rows).find(r => r.id === id);
 
   const openPick = (row, el) => { setAdd(null); setPick({ row, anchor: el }); };
@@ -309,6 +341,12 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
   });
   useEffect(() => { if (cur) wrap.current?.querySelector(`[data-k="${CSS.escape(cur)}"]`)?.scrollIntoView({ block: "nearest" }); }, [cur]);
 
+  // 投稿の行は引っぱって空き枠へ動かせる（公開済み・引用・告知は動かさない）
+  const dg = r => (!r.post || r.rel || r.post.status === "published") ? {} : {
+    draggable: true,
+    onDragStart: e => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/ck", String(r.post.id)); setDragId(r.post.id); },
+    onDragEnd: () => { setDragId(null); setOver(null); },
+  };
   const dz = (key, r) => (r.post || r.rel) ? {} : {
     onDragOver: e => { if (!dragId) return; e.preventDefault(); if (over !== key) setOver(key); },
     onDragLeave: () => setOver(o => o === key ? null : o),
@@ -329,12 +367,17 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
     } else if (r.post) {
       const S = STATUS[r.post.status] || {};
       n = <button type="button" className="ck-tbti" onClick={e => { e.stopPropagation(); onOpen(r.post); }} title={headOf(r.post)}>{headOf(r.post) || "（タイトルなし）"}</button>;
-      s = r.post.status === "draft" ? <span className="ck-tbst draft">下書き</span> : <span className="ck-tbst" style={{ background: S.chip, color: S.text }}>{S.label}</span>;
+      // 状態はその場で切り替えられる（前のリストにあった操作を残す）
+      s = onStatus ? <select className={`ck-tbsel ${r.post.status}`} value={r.post.status} aria-label={`「${headOf(r.post) || "タイトルなし"}」の状態`}
+          style={r.post.status === "draft" ? undefined : { background: S.chip, color: S.text }}
+          onClick={e => e.stopPropagation()} onChange={e => onStatus(r.post.id, e.target.value, r.post.score)}>
+          {OUT_ST.map(k => <option key={k} value={k}>{STATUS[k]?.label || k}</option>)}</select>
+        : r.post.status === "draft" ? <span className="ck-tbst draft">下書き</span> : <span className="ck-tbst" style={{ background: S.chip, color: S.text }}>{S.label}</span>;
     } else {
       n = <button type="button" className="ck-tbpick" onClick={e => { e.stopPropagation(); setCur(k); openPick(r, e.currentTarget); }}><span aria-hidden="true">＋</span>ネタを選ぶ</button>;
       s = isMiss ? <span className="ck-tbst miss">未</span> : null;
     }
-    return <tr key={k} data-k={k} className={`it ${r.rel ? "rel" : ""} ${cur === k ? "cur" : ""} ${over === k ? "drop" : ""}`} onClick={() => setCur(k)} {...dz(k, r)}>
+    return <tr key={k} data-k={k} className={`it ${r.rel ? "rel" : ""} ${cur === k ? "cur" : ""} ${over === k ? "drop" : ""} ${r.post && dragId === r.post.id ? "dragging" : ""}`} onClick={() => setCur(k)} {...dz(k, r)} {...dg(r)}>
       <td className="t">{isMiss && <small>{md(r.ds)}（{dow(r.ds)}）</small>}{r.t}</td>
       <td className="k"><span className="ck-tbk" style={{ color: st.color }}><i style={{ background: st.dot }} />{st.label}</span></td>
       <td className="n">{n}</td>
@@ -343,13 +386,15 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
     </tr>;
   };
 
+  // 日付の行はどこを押しても畳む／開く（＋ 追加は除く）
+  const headClick = ds => () => { setCur("d:" + ds); toggle(ds); };
   const weekOf = ds => { const d = new Date(ds + "T00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return fmtDate(d); };
   let lastWk = "";
   const body = [];
   if (miss.length) {
     const o = isOpen("miss");
-    body.push(<tr key="d:miss" data-k="d:miss" className={`dh miss ${cur === "d:miss" ? "cur" : ""}`}><td colSpan={5}><div className="ck-tbdh">
-      <button type="button" className="ck-tbfold" aria-expanded={o} onClick={() => { setCur("d:miss"); toggle("miss"); }}><Chev />済んでいない枠（直近7日）</button>
+    body.push(<tr key="d:miss" data-k="d:miss" className={`dh miss ${cur === "d:miss" ? "cur" : ""}`} onClick={headClick("miss")}><td colSpan={5}><div className="ck-tbdh">
+      <button type="button" className="ck-tbfold" aria-expanded={o}><Chev />済んでいない枠（直近7日）</button>
       <Summary rows={miss} open={o} postTypes={postTypes} isMiss /></div></td></tr>);
     if (o) miss.forEach(r => body.push(row(r, true)));
   }
@@ -363,10 +408,10 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
       lastWk = wk;
     }
     const o = isOpen(ds), key = "d:" + ds;
-    body.push(<tr key={key} data-k={key} className={`dh ${ds === today ? "today" : ""} ${cur === key ? "cur" : ""}`}><td colSpan={5}><div className="ck-tbdh">
-      <button type="button" className="ck-tbfold" aria-expanded={o} onClick={() => { setCur(key); toggle(ds); }}><Chev />{md(ds)}<small>（{dow(ds)}）</small>{ds === today && <span className="ck-tbtdy">今日</span>}</button>
+    body.push(<tr key={key} data-k={key} className={`dh ${ds === today ? "today" : ""} ${cur === key ? "cur" : ""}`} onClick={headClick(ds)}><td colSpan={5}><div className="ck-tbdh">
+      <button type="button" className="ck-tbfold" aria-expanded={o}><Chev />{md(ds)}<small>（{dow(ds)}）</small>{ds === today && <span className="ck-tbtdy">今日</span>}</button>
       <Summary rows={rows} open={o} postTypes={postTypes} missN={miss.filter(r => r.ds === ds).length} />
-      <button type="button" className="ck-tbadd" aria-label={`${md(ds)}に予定を追加`} onClick={e => { setCur(key); openAdd(ds, e.currentTarget); }}>＋ 追加</button>
+      <button type="button" className="ck-tbadd" aria-label={`${md(ds)}に予定を追加`} onClick={e => { e.stopPropagation(); setCur(key); openAdd(ds, e.currentTarget); }}>＋ 追加</button>
     </div></td></tr>);
     if (o) rows.forEach(r => body.push(row(r, false)));
   });
@@ -379,7 +424,7 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
         {chipTypes.map(k => { const s = getPostTypeStyle(k, postTypes); return chip(k, s.label, s.dot, [k]); })}
         {hasRel && chip("rel", "引用・告知", null, relKeys)}
       </div>
-      <button type="button" className="ck-tbchip" aria-pressed={onlyEmpty} onClick={() => setOnlyEmpty(v => !v)}>空きだけ</button>
+      <button type="button" className="ck-tbchip all" aria-pressed={onlyEmpty} onClick={() => setOnlyEmpty(v => !v)}>空きだけ</button>
       <div className="r">
         <button type="button" className="ck-tbbtn" onClick={() => setOpen(["miss", ...days.map(d => d.ds)], false)}>すべて畳む</button>
         <button type="button" className="ck-tbbtn" onClick={() => setOpen(["miss", ...days.map(d => d.ds)], true)}>すべて開く</button>
@@ -395,10 +440,10 @@ export function CalendarTable({ start, today, nowHM, missFrom, posts, occupied, 
     <div className="ck-tbkeys"><span><span className="ck-kbd">J</span> <span className="ck-kbd">K</span> 行を選ぶ</span><span><span className="ck-kbd">Enter</span> 日付は畳む／開く・空きはネタを選ぶ・埋まっていれば開く</span><span><span className="ck-kbd">A</span> 選んだ日に予定を追加</span></div>
     {pick && <PickPop row={pick.row} anchor={pick.anchor} ideas={ideas || []} postTypes={postTypes}
       onPick={idea => { const a = pick.anchor; setPick(null); onPick(idea, `${pick.row.ds}T${pick.row.t}`, pick.row.pt); backTo(a); }}
-      onWrite={title => { const r = pick.row; setPick(null); openNew(`${r.ds}T${r.t}`, { title, postType: r.pt }); }}
+      onWrite={title => { const r = pick.row; setPick(null); addAt(`${r.ds}T${r.t}`, { title, postType: r.pt }); }}
       onClose={back => { const a = pick.anchor; setPick(null); if (back) backTo(a); }} />}
     {add && <AddPop day={add.day} anchor={add.anchor} today={today} postTypes={postTypes}
-      onAdd={(dt, o) => { setAdd(null); setOpen([dt.slice(0, 10)], true); openNew(dt, o); }}
+      onAdd={(dt, o) => { setAdd(null); setOpen([dt.slice(0, 10)], true); addAt(dt, o); }}
       onClose={back => { const a = add.anchor; setAdd(null); if (back) backTo(a); }} />}
   </div>;
 }
