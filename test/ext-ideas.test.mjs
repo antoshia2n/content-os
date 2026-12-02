@@ -54,10 +54,16 @@ test("読書くんのメモ：題は 1 行目・メモに出どころ・住所�
   assert.ok(BOOK_ORIGINS.includes("https://dokusho.shia2n.jp"));
 });
 
-// 2026-11-13 セミナー管理の流れ 便1
-import { seminarTypeOf } from "../functions/api/ext/ideas.js";
-test("「セミナー」の種類の鍵を名前で探す・無ければ null", () => {
-  assert.equal(seminarTypeOf([{ key: "custom_a", label: "動画" }, { key: "custom_セミナー_1", label: " セミナー " }]), "custom_セミナー_1");
-  assert.equal(seminarTypeOf([{ key: "custom_a", label: "セミナー告知" }]), null);
-  assert.equal(seminarTypeOf(null), null);
+// 2026-12-02 種類と置き場の対応表 便2（11/13 の「セミナー」の名前合わせを置き換え）
+import { typeForPlace } from "../functions/api/ext/ideas.js";
+test("マップの置き場から種類を逆に引く：表まで合う種類 → フォルダだけの種類・無ければ null（受け箱）", () => {
+  const mp = { custom_sem: { f: "seminar" }, x_article: { f: "out", t: "tx" }, note: { f: "out", t: "tn" }, memb: { f: "out" } };
+  assert.equal(typeForPlace(mp, { f: "seminar" }), "custom_sem");
+  assert.equal(typeForPlace(mp, { f: "seminar", t: "tsh" }), "custom_sem"); // フォルダだけを決めた種類は、どの表のマップでも合う
+  assert.equal(typeForPlace(mp, { f: "out", t: "tn" }), "note"); // 表まで合う種類が先
+  assert.equal(typeForPlace(mp, { f: "out", t: "other" }), "memb");
+  assert.equal(typeForPlace({ x_article: { f: "out", t: "tx" } }, { f: "out" }), null); // 表を決めた種類は、表に入っていないマップには合わない
+  assert.equal(typeForPlace(mp, { f: "article" }), null);
+  assert.equal(typeForPlace(null, { f: "seminar" }), null);
+  assert.equal(typeForPlace(mp, null), null);
 });
