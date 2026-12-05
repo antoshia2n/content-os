@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "postinstall": "node cf-env.cjs || true",
+    "build": "node cf-env.cjs || true; vite build",
     "preview": "vite preview",
     "release": "node node_modules/shia2n-core/tools/release-stable.mjs"
   },
